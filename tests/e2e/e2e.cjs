@@ -82,6 +82,15 @@ function testWav(file) {
 
     // --- Même son que la référence : proximité élevée, zones justes, même accordage. ---
     await page.evaluate(() => (window.__fakeSrc = window.__wtf.ref()));
+    // Micro seul : le RTA s'affiche, la prise n'avance pas.
+    await page.tap("[data-testid=mic]");
+    await page.waitForFunction(() => document.querySelector(".chart canvas").dataset.rta === "1", null, { timeout: 8000 });
+    check((await txt("[data-testid=seconds]")) === "", "micro ouvert sans enregistrer : RTA affiché, pas de prise");
+    await page.screenshot({ path: path.join(OUT, "1b-rta.png") });
+    await page.tap("[data-testid=rta]");
+    await page.waitForFunction(() => document.querySelector(".chart canvas").dataset.rta === "0", null, { timeout: 3000 });
+    check(true, "RTA désactivable");
+    await page.tap("[data-testid=rta]");
     await page.tap(".mic-btn");
     await page.waitForFunction(() => document.querySelector(".mic-label").textContent.includes("Arrêter"), null, { timeout: 8000 });
     await page.waitForFunction(() => document.querySelector("[data-testid=score]").textContent.trim() !== "— %", null, { timeout: 20000 });
@@ -103,11 +112,11 @@ function testWav(file) {
     await page.tap(".actions .round:last-child");
     await page.waitForFunction(() => document.querySelector("[data-testid=score]").textContent.trim() === "— %", null, { timeout: 3000 }).catch(() => {});
     await page.waitForFunction(() => document.querySelector("[data-testid=score]").textContent.trim() !== "— %", null, { timeout: 20000 });
-    await page.waitForTimeout(4000);
+    await page.waitForTimeout(9000); // une boucle entière : passages étouffés ET ouverts
     const g = (await zones()).find(([z]) => z === "graves")[1];
     const adv = await txt("[data-testid=advice]");
     check(g >= 4, `graves +10 dB sous 200 Hz : zone Graves à ${g} dB (≥ 4)`);
-    check(adv.startsWith("Trop de graves"), `conseil : ${adv}`);
+    check(adv.startsWith("Trop de graves"), `conseil : ${adv} (${(await zones()).map(([z, d]) => `${z} ${d}`).join(", ")})`);
     score = parseInt(await txt("[data-testid=score]"), 10);
     check(score < 80, `proximité en baisse sous 80 % (score orange ou rouge) : ${score} %`);
     await page.screenshot({ path: path.join(OUT, "3-trop-de-graves.png") });
@@ -123,7 +132,7 @@ function testWav(file) {
     // --- Coupures : mémorisées d'une visite à l'autre. ---
     await page.tap("[data-low='150']");
     await page.tap("[data-high='0']");
-    await page.tap(".mic-btn");
+    await page.tap("[data-testid=mic]");
     await page.reload();
     await page.waitForFunction(() => /La 440/.test(document.querySelector(".refsel-sub").textContent), null, { timeout: 15000 });
     const on = await page.$$eval(".seg-btn.on", (b) => b.map((e) => e.textContent));
@@ -143,7 +152,7 @@ function testWav(file) {
     await page.waitForTimeout(3000);
     const gf = (await zones()).find(([z]) => z === "graves")[1];
     check(gf > 3, `pop-punk joué sur la référence funk : graves à ${gf} dB (> 3)`);
-    await page.tap(".mic-btn");
+    await page.tap("[data-testid=mic]");
 
     // --- Import d'un fichier : passage choisi, analysé, gardé après rechargement, puis supprimé. ---
     const wav = path.join(OUT, "test-import.wav");

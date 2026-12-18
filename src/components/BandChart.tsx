@@ -3,6 +3,7 @@
 // La zone hors comparaison (coupe-bas, coupe-haut) est assombrie. Canvas 2D, redessiné à chaque mise à jour
 // des données (4 fois par seconde au plus), pas de boucle d'animation.
 import { useEffect, useRef, useState } from "react";
+import { RTA_FREQS } from "../dsp/analyzer";
 import { BANDS, NB } from "../dsp/bands";
 import type { Comparison } from "../dsp/compare";
 
@@ -20,13 +21,17 @@ interface Props {
   instDb: number[] | null;
   cmp: Comparison | null;
   inCut: boolean[];
+  /** Courbe fine en direct (RTA), aux fréquences RTA_FREQS, coupures déjà appliquées. */
+  rtaDb: number[] | null;
   height: number;
 }
 
-export function BandChart({ refDb, userDb, instDb, cmp, inCut, height }: Props) {
+export function BandChart({ refDb, userDb, instDb, cmp, inCut, rtaDb, height }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(0);
+  // Calage du RTA sur la référence, lissé pour que la courbe ne saute pas.
+  const rtaShift = useRef<number | null>(null);
 
   useEffect(() => {
     const el = wrap.current;
@@ -98,6 +103,35 @@ export function BandChart({ refDb, userDb, instDb, cmp, inCut, height }: Props) 
     };
 
     const rp = pts(refDb, 0);
+    if (rtaDb) {
+      const d: number[] = [];
+      BANDS.forEach((b, i) => {
+        if (!inCut[i]) return;
+        const k = nearest(b.center);
+        if (rtaDb[k] > -150) d.push(rtaDb[k] - refDb[i]);
+      });
+      if (d.length) {
+        d.sort((p, q) => p - q);
+        const s = d[d.length >> 1];
+        rtaShift.current = rtaShift.current === null ? s : rtaShift.current + 0.25 * (s - rtaShift.current);
+        const sh = rtaShift.current;
+        g.save();
+        g.beginPath();
+        g.moveTo(x(RTA_FREQS[0]), plotH);
+        RTA_FREQS.forEach((f, k) => g.lineTo(x(f), y(rtaDb[k] - sh)));
+        g.lineTo(x(RTA_FREQS[RTA_FREQS.length - 1]), plotH);
+        g.closePath();
+        g.fillStyle = "rgba(70, 210, 255, 0.16)";
+        g.fill();
+        g.globalAlpha = 0.7;
+        g.strokeStyle = CYAN;
+        g.lineWidth = 1;
+        g.beginPath();
+        RTA_FREQS.forEach((f, k) => (k ? g.lineTo(x(f), y(rtaDb[k] - sh)) : g.moveTo(x(f), y(rtaDb[k] - sh))));
+        g.stroke();
+        g.restore();
+      }
+    } else rtaShift.current = null;
     if (userDb) {
       const up = pts(userDb, offset);
       // Écart rempli entre les deux courbes, bande par bande comparée.
@@ -122,7 +156,7 @@ export function BandChart({ refDb, userDb, instDb, cmp, inCut, height }: Props) 
       g.arc(px, py, 2, 0, 2 * Math.PI);
       g.fill();
     }
-  }, [width, height, refDb, userDb, instDb, cmp, inCut]);
+  }, [width, height, refDb, userDb, instDb, cmp, inCut, rtaDb]);
 
   return (
     <div className="chart" ref={wrap} style={{ height }}>
@@ -131,6 +165,7 @@ export function BandChart({ refDb, userDb, instDb, cmp, inCut, height }: Props) 
         style={{ width: "100%", height }}
         data-ref={refDb ? "1" : "0"}
         data-user={userDb ? "1" : "0"}
+        data-rta={rtaDb ? "1" : "0"}
         data-offset={cmp ? cmp.offset.toFixed(1) : ""}
         aria-label="Spectre de la référence et le vôtre, par tiers d'octave"
         role="img"
@@ -143,4 +178,10 @@ export function BandChart({ refDb, userDb, instDb, cmp, inCut, height }: Props) 
 function medianShift(a: number[], b: number[]): number {
   const d = a.map((v, i) => v - b[i]).sort((p, q) => p - q);
   return d[d.length >> 1];
+}
+
+function nearest(f: number): number {
+  let best = 0;
+  for (let k = 1; k < RTA_FREQS.length; k++) if (Math.abs(Math.log(RTA_FREQS[k] / f)) < Math.abs(Math.log(RTA_FREQS[best] / f))) best = k;
+  return best;
 }

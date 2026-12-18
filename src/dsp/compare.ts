@@ -64,10 +64,43 @@ export const ZONES: ZoneDef[] = [
   { id: "aigus", name: "Aigus", short: "Aigus", lo: 5000, hi: Infinity, more: "Baissez les aigus : le son devient strident.", less: "Montez les aigus : il manque de brillance." },
 ];
 
-/** Bandes de la zone de comparaison selon les coupures choisies. */
+/**
+ * Bandes comparées selon les coupures : une bande compte si elle est entièrement du bon côté de la coupure (son centre
+ * à plus d'un sixième d'octave de la fréquence de coupure). Coupe-bas 100 Hz : à partir de 125 ; 150 Hz : à partir de
+ * 200 ; coupe-haut 8 kHz : jusqu'à 6,3 k (la bande 8 k, 7,1 à 8,9 kHz, déborderait au-dessus de la coupure).
+ */
 export function cutMask(lowCut: LowCut, highCut: HighCut): boolean[] {
-  return BANDS.map((b) => b.nominal >= (lowCut || 0) && (highCut === 0 || b.nominal <= highCut));
+  const sixth = Math.pow(2, 1 / 6);
+  return BANDS.map((b) => (lowCut === 0 || b.center >= lowCut * sixth) && (highCut === 0 || b.center <= highCut / sixth));
 }
+
+/**
+ * Gain en puissance des coupures à la fréquence f : Butterworth d'ordre 4 (24 dB par octave), le même filtre que
+ * l'écoute de la référence. |H|² = 1 / (1 + (fc / f)^8) pour le coupe-bas, 1 / (1 + (f / fc)^8) pour le coupe-haut.
+ */
+export function cutPowerGain(f: number, lowCut: LowCut, highCut: HighCut): number {
+  let g = 1;
+  if (lowCut) g /= 1 + Math.pow(lowCut / f, 8);
+  if (highCut) g /= 1 + Math.pow(f / highCut, 8);
+  return g;
+}
+
+/**
+ * Effet des coupures sur chaque bande (dB), moyenné sur la largeur de la bande. Ajouté au spectre moyen, il donne
+ * exactement le spectre moyen du signal filtré (filtre linéaire, moyenne en puissance) : appliquer ce gain revient à
+ * filtrer le son du micro et la référence, sans les réanalyser quand on change de coupure.
+ */
+export function cutWeightsDb(lowCut: LowCut, highCut: HighCut): number[] {
+  return BANDS.map((b) => {
+    const steps = 24;
+    let s = 0;
+    for (let i = 0; i < steps; i++) s += cutPowerGain(b.lo * Math.pow(b.hi / b.lo, (i + 0.5) / steps), lowCut, highCut);
+    return 10 * Math.log10(s / steps);
+  });
+}
+
+/** Applique les coupures à une courbe par bande (dB). */
+export const applyCuts = (db: number[], w: number[]) => db.map((v, i) => v + w[i]);
 
 export interface ZoneResult {
   zone: ZoneDef;

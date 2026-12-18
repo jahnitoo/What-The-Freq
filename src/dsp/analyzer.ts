@@ -65,10 +65,20 @@ export class SpectrumAccumulator {
     this.frames = 0;
   }
 
-  /** Analyse une trame de `n` échantillons et l'ajoute à la moyenne. */
-  addFrame(frame: ArrayLike<number>): void {
+  /** Spectre de puissance de la dernière trame analysée (cases de binHz). */
+  get lastPower(): Float64Array {
+    return this.power;
+  }
+
+  /** Calcule le spectre d'une trame sans l'ajouter à la moyenne (pour le RTA). */
+  analyze(frame: ArrayLike<number>): void {
     for (let i = 0; i < this.n; i++) this.buf[i] = (frame[i] ?? 0) * this.win[i];
     getFFT(this.fftSize).powerSpectrum(this.buf, this.power);
+  }
+
+  /** Analyse une trame de `n` échantillons et l'ajoute à la moyenne. */
+  addFrame(frame: ArrayLike<number>): void {
+    this.analyze(frame);
     bandPowers(this.power, this.binHz, this.bp);
     const a = this.frames === 0 ? 1 : this.instAlpha;
     for (let b = 0; b < NB; b++) {
@@ -87,6 +97,40 @@ export class SpectrumAccumulator {
   /** Courbe récente (moyenne exponentielle sur ~1 s), pour voir l'effet d'un réglage en direct. */
   instantDb(): number[] {
     return Array.from(this.inst, toDb);
+  }
+}
+
+// ---------- RTA : courbe fine, en direct ----------
+
+/** Points du RTA : un tous les 1/24 d'octave, de 40 Hz à 18 kHz. */
+export const RTA_FREQS: number[] = (() => {
+  const out: number[] = [];
+  for (let f = 40; f <= 18000; f *= Math.pow(2, 1 / 24)) out.push(f);
+  return out;
+})();
+
+/** Largeur de la fenêtre de lissage du RTA : 1/12 d'octave. */
+const RTA_WIDTH = 1 / 12;
+/** Ramène une somme sur 1/12 d'octave à l'échelle des bandes en tiers d'octave (4 fois plus larges) : +6 dB. */
+const RTA_TO_THIRD_DB = 10 * Math.log10((1 / 3) / RTA_WIDTH);
+
+/**
+ * Courbe fine d'un spectre de puissance : énergie dans une fenêtre glissante de 1/12 d'octave centrée sur chaque point
+ * de RTA_FREQS, ramenée à l'échelle des bandes en tiers d'octave (même référence de dB que le spectre moyen, donc
+ * superposable). Plus fine que les bandes : on y voit les pics et les creux.
+ */
+export function fineCurveDb(power: ArrayLike<number>, binHz: number, out: Float64Array): void {
+  const half = Math.pow(2, RTA_WIDTH / 2);
+  const last = power.length - 1;
+  for (let p = 0; p < RTA_FREQS.length; p++) {
+    const f = RTA_FREQS[p];
+    const k0 = Math.max(1, Math.ceil(f / half / binHz));
+    const k1 = Math.min(last, Math.floor((f * half) / binHz));
+    let s = 0;
+    for (let k = k0; k <= k1; k++) s += power[k];
+    // Fenêtre plus étroite qu'une case (très grave) : on prend la case la plus proche.
+    if (k1 < k0) s = power[Math.min(last, Math.round(f / binHz))] * ((f * (half - 1 / half)) / binHz);
+    out[p] = toDb(s) + RTA_TO_THIRD_DB;
   }
 }
 
@@ -121,6 +165,10 @@ export class Framer {
   private fill = 0;
   gateDb: number;
   paused = false;
+  /** RTA : courbe fine lissée (moyenne exponentielle, ~0,2 s), mise à jour à chaque trame, jouée ou non. */
+  readonly rta = new Float64Array(RTA_FREQS.length).fill(-200);
+  private readonly rtaFrame = new Float64Array(RTA_FREQS.length);
+  rtaFrames = 0;
 
   constructor(
     readonly acc: SpectrumAccumulator,
@@ -143,12 +191,25 @@ export class Framer {
         if (!this.paused && frameRmsDb(this.ring) >= this.gateDb) {
           this.acc.addFrame(this.ring);
           kept++;
-        }
+        } else this.acc.analyze(this.ring);
+        this.updateRta();
         // Recouvrement de moitié : on garde la seconde moitié.
         this.ring.copyWithin(0, this.acc.hop);
         this.fill = this.acc.n - this.acc.hop;
       }
     }
     return kept;
+  }
+
+  private updateRta(): void {
+    fineCurveDb(this.acc.lastPower, this.acc.binHz, this.rtaFrame);
+    // Moyenne exponentielle en puissance, ~0,2 s : assez vif pour suivre le jeu, assez calme pour être lu.
+    const a = this.rtaFrames === 0 ? 1 : Math.min(1, this.acc.hop / this.acc.sampleRate / 0.2);
+    for (let p = 0; p < this.rta.length; p++) {
+      const cur = Math.pow(10, this.rta[p] / 10);
+      const nxt = Math.pow(10, this.rtaFrame[p] / 10);
+      this.rta[p] = 10 * Math.log10(cur + a * (nxt - cur) + 1e-30);
+    }
+    this.rtaFrames++;
   }
 }

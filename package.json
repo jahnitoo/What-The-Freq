@@ -1,7 +1,7 @@
 {
   "name": "what-the-freq",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "What The Freq : comparer son son d'instrument à une référence, par analyse spectrale",
   "scripts": {

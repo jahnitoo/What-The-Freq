@@ -1,5 +1,6 @@
 // Analyse des références (extraits en mémoire, démos) dans un Web Worker dédié, par requête / réponse.
 import type { Ltas } from "../dsp/analyzer";
+import { DEMOS } from "../dsp/demo";
 import type { FromWorker, ToWorker } from "./protocol";
 
 export interface Analyzed {
@@ -41,8 +42,18 @@ export async function analyzeSamples(samples: Float32Array, sampleRate: number):
   return (m as Extract<FromWorker, { type: "analyzed" }>).ltas;
 }
 
-/** Fabrique une démo et l'analyse, hors du thread de rendu. */
+/** Télécharge les notes d'une démo (public/samples), la fabrique et l'analyse, hors du thread de rendu. */
 export async function renderDemo(demoId: string): Promise<Analyzed> {
-  const m = (await request({ type: "demo", id: nextId++, demoId })) as Extract<FromWorker, { type: "analyzed" }>;
+  const def = DEMOS.find((d) => d.id === demoId);
+  if (!def) throw new Error(`Démo inconnue : ${demoId}`);
+  const files: Record<string, ArrayBuffer> = {};
+  await Promise.all(
+    def.notes.map(async (n) => {
+      const r = await fetch(new URL(`samples/${n}.wav`, document.baseURI));
+      if (!r.ok) throw new Error(`Note introuvable (${n}) : vérifiez la connexion.`);
+      files[n] = await r.arrayBuffer();
+    }),
+  );
+  const m = (await request({ type: "demo", id: nextId++, demoId, files })) as Extract<FromWorker, { type: "analyzed" }>;
   return { ltas: m.ltas, samples: m.samples!, sampleRate: m.sampleRate! };
 }

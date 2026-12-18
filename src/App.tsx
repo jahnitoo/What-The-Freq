@@ -8,8 +8,8 @@ import { Player } from "./audio/player";
 import { BandChart } from "./components/BandChart";
 import { ImportScreen, LENGTHS } from "./components/ImportScreen";
 import { SafeSlider } from "./components/SafeSlider";
-import type { Ltas } from "./dsp/analyzer";
-import { advice, compare, cutMask, type HighCut, type LowCut, type Verdict } from "./dsp/compare";
+import { RTA_FREQS, type Ltas } from "./dsp/analyzer";
+import { advice, applyCuts, compare, cutMask, cutPowerGain, cutWeightsDb, type HighCut, type LowCut, type Verdict } from "./dsp/compare";
 import { DEMOS } from "./dsp/demo";
 import { cutSegment, loudestStart } from "./dsp/segment";
 import { tuningDelta } from "./dsp/tuning";
@@ -147,11 +147,13 @@ export function App() {
   const [micError, setMicError] = useState<MicError | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [level, setLevel] = useState(-100);
+  const [recording, setRecording] = useState(false);
+  const [rtaRaw, setRtaRaw] = useState<Float64Array | null>(null);
   const [settings, setSettings] = useState<AppliedSettings | null>(null);
   const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
   const wake = useWakeLock(prefs.keepAwake && mic === "on");
 
-  const startMic = async () => {
+  const startMic = async (): Promise<boolean> => {
     setMicError(null);
     setMic("starting");
     const ctx = audioContext(); // dans le clic, avant tout await
@@ -159,20 +161,32 @@ export function App() {
       await engine.current.start(ctx, prefs.deviceId || undefined, prefs.gateDb, {
         onLive: (ltas, instDb) => setLive({ ltas, instDb }),
         onLevel: setLevel,
+        onRta: setRtaRaw,
       });
-      engine.current.setPaused(playing !== "");
+      engine.current.setRta(prefs.rta);
+      engine.current.setPaused(true);
       setSettings(engine.current.settings);
       setMic("on");
       setInputs(await listInputs());
+      return true;
     } catch (e) {
       setMicError(e instanceof MicError ? e : new MicError("unknown", String(e)));
       setMic("off");
+      return false;
     }
   };
   const stopMic = () => {
     engine.current.stop();
     setMic("off");
+    setRecording(false);
     setLevel(-100);
+    setRtaRaw(null);
+  };
+  const toggleRecord = async () => {
+    if (recording) return setRecording(false);
+    if (mic === "off" && !(await startMic())) return;
+    if (playing) stopPlay();
+    setRecording(true);
   };
   const resetLive = () => {
     engine.current.reset();
@@ -180,7 +194,12 @@ export function App() {
   };
   useEffect(() => engine.current.setGate(prefs.gateDb), [prefs.gateDb]);
   // Pas d'analyse pendant que la référence joue : le micro l'entendrait.
-  useEffect(() => engine.current.setPaused(playing !== ""), [playing]);
+  // L'analyse n'accumule que pendant l'enregistrement.
+  useEffect(() => engine.current.setPaused(!recording || playing !== ""), [recording, playing, mic]);
+  useEffect(() => {
+    engine.current.setRta(prefs.rta);
+    if (!prefs.rta) setRtaRaw(null);
+  }, [prefs.rta]);
   useEffect(() => {
     const onVis = () => document.visibilityState === "visible" && resumeAudio();
     document.addEventListener("visibilitychange", onVis);
@@ -258,12 +277,17 @@ export function App() {
 
   // ---------- Comparaison ----------
   const inCut = useMemo(() => cutMask(prefs.lowCut, prefs.highCut), [prefs.lowCut, prefs.highCut]);
+  // Coupures appliquées pour de vrai aux deux spectres (Butterworth ordre 4, comme à l'écoute) :
+  // pour un spectre moyen, filtrer le signal revient à ajouter le gain du filtre à chaque bande.
+  const cutW = useMemo(() => cutWeightsDb(prefs.lowCut, prefs.highCut), [prefs.lowCut, prefs.highCut]);
+  const rtaW = useMemo(() => RTA_FREQS.map((f) => 10 * Math.log10(cutPowerGain(f, prefs.lowCut, prefs.highCut) + 1e-30)), [prefs.lowCut, prefs.highCut]);
+  const refDb = useMemo(() => (ref ? applyCuts(ref.ltas.bandsDb, cutW) : null), [ref, cutW]);
+  const userDb = useMemo(() => (live ? applyCuts(live.ltas.bandsDb, cutW) : null), [live, cutW]);
+  const instDb = useMemo(() => (live ? applyCuts(live.instDb, cutW) : null), [live, cutW]);
+  const rtaDb = useMemo(() => (prefs.rta && rtaRaw && mic === "on" ? Array.from(rtaRaw, (v, k) => v + rtaW[k]) : null), [prefs.rta, rtaRaw, rtaW, mic]);
   const seconds = live?.ltas.seconds ?? 0;
-  const ready = !!ref && !!live && seconds >= MIN_SECONDS;
-  const cmp = useMemo(
-    () => (ready ? compare(ref!.ltas.bandsDb, live!.ltas.bandsDb, prefs.lowCut, prefs.highCut) : null),
-    [ready, ref, live, prefs.lowCut, prefs.highCut],
-  );
+  const ready = !!refDb && !!userDb && seconds >= MIN_SECONDS;
+  const cmp = useMemo(() => (ready ? compare(refDb!, userDb!, prefs.lowCut, prefs.highCut) : null), [ready, refDb, userDb, prefs.lowCut, prefs.highCut]);
   const refTuning = ref?.ltas.tuning && ref.ltas.tuning.confidence >= TUNING_MIN_CONF ? ref.ltas.tuning.cents : null;
   const userTuning = ready && live!.ltas.tuning && live!.ltas.tuning.confidence >= TUNING_MIN_CONF ? live!.ltas.tuning.cents : null;
   const tDelta = refTuning !== null && userTuning !== null ? tuningDelta(refTuning, userTuning) : null;
@@ -271,7 +295,7 @@ export function App() {
   let message: string;
   if (!ref) message = refError || "Préparation de la référence…";
   else if (playing === "ref") message = "Écoute de la référence : l’analyse du micro est en pause.";
-  else if (mic !== "on") message = live ? "Micro arrêté. Relancez-le pour continuer la même prise." : "Touchez « Écouter mon son », puis jouez le même passage.";
+  else if (!recording) message = live ? "Enregistrement arrêté. Reprenez pour continuer la même prise, ou « Effacer »." : mic === "on" ? "Micro ouvert : le RTA montre ce qu’il entend. Touchez « Enregistrer mon son » pour comparer." : "Touchez « Enregistrer mon son », puis jouez le même passage.";
   else if (!ready) message = `Jouez le passage : ${fmtSec(seconds)} sur ${MIN_SECONDS} s minimum.`;
   else message = cmp?.worst ? advice(cmp.worst) : "Ambiance proche de la référence sur toute la zone comparée.";
 
@@ -328,11 +352,14 @@ export function App() {
         <div className="legend">
           <span className="lg-ref">Référence</span>
           <span className="lg-you">Vous</span>
+          <button className={`lg-rta${prefs.rta ? " on" : ""}`} onClick={() => setPrefs({ rta: !prefs.rta })} aria-pressed={prefs.rta} data-testid="rta">
+            RTA
+          </button>
           <span className="lg-time" data-testid="seconds">
             {live ? fmtSec(seconds) : ""}
           </span>
         </div>
-        <BandChart refDb={ref?.ltas.bandsDb ?? null} userDb={live && seconds > 0 ? live.ltas.bandsDb : null} instDb={live?.instDb ?? null} cmp={cmp} inCut={inCut} height={CHART_H} />
+        <BandChart refDb={refDb} userDb={userDb && seconds > 0 ? userDb : null} instDb={recording ? instDb : null} cmp={cmp} inCut={inCut} rtaDb={rtaDb} height={CHART_H} />
       </section>
 
       <section className="zones" aria-label="Écart par zone">
@@ -373,9 +400,14 @@ export function App() {
         {message}
       </p>
 
-      <section className="cuts" aria-label="Zone comparée">
-        <div className="cut">
-          <span className="cut-label">Coupe-bas</span>
+      <section className="cuts" aria-label="Filtres">
+        <div className={`cut low${prefs.lowCut ? " active" : ""}`}>
+          <div className="cut-head">
+            <svg viewBox="0 0 32 16" width="32" height="16" aria-hidden="true">
+              <path d="M2 15 C8 15 9 3 14 3 L30 3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+            <span className="cut-label">Coupe-bas</span>
+          </div>
           <div className="seg">
             {([0, 100, 150] as LowCut[]).map((v) => (
               <button key={v} className={`seg-btn${prefs.lowCut === v ? " on" : ""}`} data-low={v} onClick={() => setPrefs({ lowCut: v })}>
@@ -384,8 +416,13 @@ export function App() {
             ))}
           </div>
         </div>
-        <div className="cut">
-          <span className="cut-label">Coupe-haut</span>
+        <div className={`cut high${prefs.highCut ? " active" : ""}`}>
+          <div className="cut-head">
+            <svg viewBox="0 0 32 16" width="32" height="16" aria-hidden="true">
+              <path d="M2 3 L18 3 C23 3 24 15 30 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+            <span className="cut-label">Coupe-haut</span>
+          </div>
           <div className="seg">
             {([0, 8000] as HighCut[]).map((v) => (
               <button key={v} className={`seg-btn${prefs.highCut === v ? " on" : ""}`} data-high={v} onClick={() => setPrefs({ highCut: v })}>
@@ -401,8 +438,12 @@ export function App() {
           <span className="round-ico">{playing === "ref" ? "■" : "▶"}</span>
           <span className="round-txt">{playing === "ref" ? "Arrêter" : "Référence"}</span>
         </button>
-        <button className={`mic-btn${mic === "on" ? " on" : ""}`} onClick={mic === "off" ? startMic : stopMic} disabled={mic === "starting"}>
-          <span className="mic-label">{mic === "on" ? "Arrêter le micro" : mic === "starting" ? "Ouverture…" : "Écouter mon son"}</span>
+        <button className={`round mic${mic === "on" ? " on" : ""}`} onClick={mic === "off" ? () => void startMic() : stopMic} disabled={mic === "starting"} aria-pressed={mic === "on"} data-testid="mic">
+          <span className="round-ico">{mic === "on" ? "On" : "Off"}</span>
+          <span className="round-txt">Micro</span>
+        </button>
+        <button className={`mic-btn${recording ? " on" : ""}`} onClick={() => void toggleRecord()} disabled={mic === "starting"}>
+          <span className="mic-label">{recording ? "Arrêter l’enregistrement" : mic === "starting" ? "Ouverture…" : "Enregistrer mon son"}</span>
           <span className="level" aria-hidden="true">
             <span className="level-bar" style={{ width: `${gatePct}%` }} />
             <span className="level-gate" style={{ left: `${gateMark}%` }} />
@@ -488,11 +529,11 @@ export function App() {
           </div>
           <ol>
             <li>Choisissez une référence (démo ou extrait importé) et écoutez-la au casque.</li>
-            <li>Touchez « Écouter mon son » et jouez le même passage, le téléphone à un mètre de l’ampli.</li>
+            <li>« Micro » ouvre le micro et affiche le RTA en direct. « Enregistrer mon son » lance la prise : jouez le même passage, le téléphone à un mètre de l’ampli.</li>
             <li>Lisez les écarts par zone : on compare des formes, pas des volumes. Réglez l’ampli, rejouez, « Effacer » pour une nouvelle prise.</li>
-            <li>Coupe-bas et coupe-haut retirent de la comparaison ce que le micro du téléphone capte mal.</li>
+            <li>Coupe-bas et coupe-haut filtrent les deux sons (référence et micro), comme un égaliseur, pour retirer ce que le micro du téléphone capte mal.</li>
           </ol>
-          <div className="set-note">Les démos sont fabriquées par l’appli (synthèse), pas enregistrées : elles servent à essayer.</div>
+          <div className="set-note">Les démos sont jouées avec de vraies notes de guitare et de basse enregistrées (Karoryfer Lecolds, domaine public CC0).</div>
         </div>
       </section>
 

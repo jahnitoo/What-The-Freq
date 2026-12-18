@@ -1,9 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { BANDS, NB, bandLabel } from "../src/dsp/bands";
-import { analyzeBuffer, Framer, SpectrumAccumulator } from "../src/dsp/analyzer";
-import { advice, compare, contentMask, cutMask } from "../src/dsp/compare";
+// @ts-ignore : module Node (tests seulement, pas de @types/node)
+import { readFileSync } from "node:fs";
+import { analyzeBuffer, fineCurveDb, Framer, RTA_FREQS, SpectrumAccumulator } from "../src/dsp/analyzer";
+import { advice, compare, contentMask, cutMask, cutPowerGain, cutWeightsDb } from "../src/dsp/compare";
+import { parseWav16 } from "../src/dsp/wav";
 import { biquad } from "../src/dsp/biquad";
-import { DEMOS, DEMO_RATE, rng } from "../src/dsp/demo";
+import { DEMOS, DEMO_RATE, type Bank } from "../src/dsp/demo";
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function bankFor(notes: string[]): Bank {
+  const b: Bank = {};
+  for (const n of notes) {
+    const buf = readFileSync(new URL(`../public/samples/${n}.wav`, import.meta.url));
+    const w = parseWav16(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    expect(w.sampleRate).toBe(DEMO_RATE);
+    b[n] = w.samples;
+  }
+  return b;
+}
 import { cutSegment, loudestStart, toMono } from "../src/dsp/segment";
 import { tuningDelta } from "../src/dsp/tuning";
 
@@ -152,7 +177,18 @@ describe("comparaison", () => {
     expect(compare(ref, user, 0, 0).score).toBeLessThan(90);
     expect(compare(ref, user, 100, 8000).score).toBe(100);
     const m = cutMask(150, 8000);
-    expect(BANDS.filter((_, b) => m[b]).map((b) => b.nominal)).toEqual(BANDS.map((b) => b.nominal).filter((n) => n >= 160 && n <= 8000));
+    expect(BANDS.filter((_, b) => m[b]).map((b) => b.nominal)).toEqual(BANDS.map((b) => b.nominal).filter((n) => n >= 200 && n <= 6300));
+  });
+
+  it("coupures : gain Butterworth ordre 4, −3 dB à la coupure, −24 dB/octave, plat au milieu", () => {
+    expect(10 * Math.log10(cutPowerGain(100, 100, 0))).toBeCloseTo(-3.01, 1);
+    expect(10 * Math.log10(cutPowerGain(50, 100, 0))).toBeCloseTo(-24.1, 0);
+    expect(10 * Math.log10(cutPowerGain(16000, 0, 8000))).toBeCloseTo(-24.1, 0);
+    const w = cutWeightsDb(100, 8000);
+    expect(Math.abs(w[13])).toBeLessThan(0.01);
+    expect(w[0]).toBeLessThan(-15);
+    expect(w[NB - 1]).toBeLessThan(-20);
+    expect(cutWeightsDb(0, 0).every((v) => v === 0)).toBe(true);
   });
 
   it("une bande vide dans la référence (MP3 coupé à 16 kHz) n'est pas comparée", () => {
@@ -209,7 +245,8 @@ describe("découpe d'un extrait importé", () => {
 });
 
 describe("extraits de démonstration", () => {
-  const renders = DEMOS.map((d) => ({ d, x: d.render(DEMO_RATE) }));
+  const banks = Object.fromEntries(DEMOS.map((d) => [d.id, bankFor(d.notes)]));
+  const renders = DEMOS.map((d) => ({ d, x: d.render(banks[d.id]) }));
 
   it("trois démos de 9 à 12 s, ni muettes ni saturées, déterministes", () => {
     for (const { d, x } of renders) {
@@ -220,14 +257,16 @@ describe("extraits de démonstration", () => {
       expect(peak, d.id).toBeLessThanOrEqual(0.9001);
       const rms = Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length);
       expect(rms, d.id).toBeGreaterThan(0.05);
-      expect(d.render(DEMO_RATE)[12345], d.id).toBe(x[12345]);
+      expect(d.render(banks[d.id])[12345], d.id).toBe(x[12345]);
     }
   });
 
-  it("démos justes : accordage lu à moins de 8 c du La 440", () => {
+  it("démos (vraies notes, un peu hautes) : accordage lisible, entre −5 et +45 c", () => {
     for (const { d, x } of renders) {
       const t = analyzeBuffer(x, DEMO_RATE).tuning!;
-      expect(Math.abs(t.cents), `${d.id} ${t.cents.toFixed(1)} c`).toBeLessThan(8);
+      expect(t.confidence, d.id).toBeGreaterThan(0.35);
+      expect(t.cents, `${d.id} ${t.cents.toFixed(1)} c`).toBeGreaterThan(-5);
+      expect(t.cents, `${d.id} ${t.cents.toFixed(1)} c`).toBeLessThan(45);
     }
   });
 
@@ -252,5 +291,47 @@ describe("préférences", () => {
     expect(p.refId).toBe("demo-poppunk");
     expect(p.keepAwake).toBe(true);
     expect(sanitize({ lowCut: 0, highCut: 0, gateDb: -42 })).toMatchObject({ lowCut: 0, highCut: 0, gateDb: -42 });
+  });
+});
+
+describe("RTA et WAV", () => {
+  it("la courbe fine d'un bruit blanc tombe sur l'échelle des tiers d'octave", () => {
+    const sr = 48000;
+    const acc = new SpectrumAccumulator(sr);
+    // bruit blanc : +3 dB par tiers d'octave en montant ; on compare la courbe fine à la bande à 1 kHz
+    const x = noise(4, 3, sr);
+    const out = new Float64Array(RTA_FREQS.length);
+    const n = acc.n;
+    const sum = new Float64Array(RTA_FREQS.length);
+    let frames = 0;
+    for (let s = 0; s + n <= x.length; s += acc.hop) {
+      acc.addFrame(x.subarray(s, s + n));
+      fineCurveDb(acc.lastPower, acc.binHz, out);
+      out.forEach((v, i) => (sum[i] += Math.pow(10, v / 10)));
+      frames++;
+    }
+    sum.forEach((v, i) => (out[i] = 10 * Math.log10(v / frames)));
+    const lt = acc.result().bandsDb[13];
+    let k = 0;
+    RTA_FREQS.forEach((f, i) => Math.abs(Math.log2(f / 1000)) < Math.abs(Math.log2(RTA_FREQS[k] / 1000)) && (k = i));
+    expect(Math.abs(out[k] - lt)).toBeLessThan(1.5);
+  });
+
+  it("lit un WAV mono 16 bits et refuse le reste", () => {
+    const sr = 32000;
+    const n = 4;
+    const buf = new ArrayBuffer(44 + 2 * n);
+    const v = new DataView(buf);
+    const str = (o: number, t: string) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    str(0, "RIFF"); v.setUint32(4, 36 + 2 * n, true); str(8, "WAVE");
+    str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    str(36, "data"); v.setUint32(40, 2 * n, true);
+    [0, 16384, -32768, 32767].forEach((s, i) => v.setInt16(44 + 2 * i, s, true));
+    const w = parseWav16(buf);
+    expect(w.sampleRate).toBe(sr);
+    expect(Array.from(w.samples)).toEqual([0, 0.5, -1, 32767 / 32768]);
+    v.setUint16(22, 2, true);
+    expect(() => parseWav16(buf)).toThrow();
   });
 });

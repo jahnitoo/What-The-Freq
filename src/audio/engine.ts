@@ -8,6 +8,7 @@ import type { FromWorker, ToWorker } from "./protocol";
 export interface EngineHandlers {
   onLive: (ltas: Ltas, instDb: number[]) => void;
   onLevel: (db: number) => void;
+  onRta: (db: Float64Array) => void;
 }
 
 export class Engine {
@@ -44,6 +45,7 @@ export class Engine {
         const m = e.data;
         if (m.type === "live") h.onLive(m.ltas, m.instDb);
         else if (m.type === "level") h.onLevel(m.db);
+        else if (m.type === "rta") h.onRta(m.db);
       };
       const init: ToWorker = { type: "live", port: chan.port2, sampleRate: ctx.sampleRate, gateDb };
       worker.postMessage(init, [chan.port2]);
@@ -62,6 +64,9 @@ export class Engine {
   }
   setPaused(paused: boolean) {
     this.send({ type: "pause", paused });
+  }
+  setRta(on: boolean) {
+    this.send({ type: "rta", on });
   }
   reset() {
     this.send({ type: "reset" });

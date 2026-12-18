@@ -6,7 +6,7 @@ export const MIC_HELP: Record<MicErrorCode, { title: string; steps: string[] }> 
     title: "Cet aperçu bloque le micro.",
     steps: [
       "Ouvrez l’appli directement dans Chrome, à son adresse : jahnitoo.github.io/What-The-Freq",
-      "Touchez « Écouter mon son », puis « Autoriser ».",
+      "Touchez « Micro », puis « Autoriser ».",
     ],
   },
   insecure: {
@@ -21,7 +21,7 @@ export const MIC_HELP: Record<MicErrorCode, { title: string; steps: string[] }> 
     steps: [
       "Touchez l’icône à gauche de l’adresse, en haut de l’écran.",
       "Touchez « Autorisations » puis « Micro », et choisissez « Autoriser ».",
-      "Rechargez la page, puis touchez de nouveau « Écouter mon son ».",
+      "Rechargez la page, puis touchez de nouveau « Micro ».",
     ],
   },
   system: {
@@ -41,7 +41,7 @@ export const MIC_HELP: Record<MicErrorCode, { title: string; steps: string[] }> 
     title: "Le micro est déjà utilisé par une autre appli.",
     steps: [
       "Fermez l’appli qui l’utilise (appel en cours, dictaphone, autre accordeur, autre onglet).",
-      "Revenez ici et touchez de nouveau « Écouter mon son ».",
+      "Revenez ici et touchez de nouveau « Micro ».",
     ],
   },
   unknown: {

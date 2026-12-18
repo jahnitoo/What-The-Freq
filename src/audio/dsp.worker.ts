@@ -1,10 +1,13 @@
 // Web Worker d'analyse : spectre moyen du micro (flux) et de la référence (extrait en mémoire).
 // Le thread de rendu (React, canvas) n'est jamais sur le chemin des échantillons.
 import { analyzeBuffer, Framer, frameRmsDb, SpectrumAccumulator } from "../dsp/analyzer";
-import { DEMO_RATE, DEMOS } from "../dsp/demo";
+import { DEMOS, DEMO_RATE, type Bank } from "../dsp/demo";
+import { parseWav16 } from "../dsp/wav";
 import type { FromWorker, ToWorker } from "./protocol";
 
 let framer: Framer | null = null;
+let rtaOn = true;
+let lastRta = 0;
 let lastPost = 0;
 let lastLevel = 0;
 let levelSum = 0;
@@ -20,6 +23,9 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       m.port.onmessage = (ev: MessageEvent<Float32Array>) => onSamples(ev.data);
       break;
     }
+    case "rta":
+      rtaOn = m.on;
+      break;
     case "gate":
       if (framer) framer.gateDb = m.gateDb;
       break;
@@ -43,7 +49,15 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
         post({ type: "error", id: m.id, message: `Démo inconnue : ${m.demoId}` });
         break;
       }
-      const samples = def.render(DEMO_RATE);
+      let samples: Float32Array;
+      try {
+        const bank: Bank = {};
+        for (const [name, buf] of Object.entries(m.files)) bank[name] = parseWav16(buf).samples;
+        samples = def.render(bank);
+      } catch (err) {
+        post({ type: "error", id: m.id, message: String(err) });
+        break;
+      }
       const ltas = analyzeBuffer(samples, DEMO_RATE);
       post({ type: "analyzed", id: m.id, ltas, samples, sampleRate: DEMO_RATE }, [samples.buffer]);
       break;
@@ -64,6 +78,11 @@ function onSamples(block: Float32Array) {
   if (kept > 0 && now - lastPost > 250) {
     postLive();
     lastPost = now;
+  }
+  // RTA ~12 fois par seconde (une fois par trame), seulement s'il est affiché.
+  if (rtaOn && framer.rtaFrames > 0 && now - lastRta > 70) {
+    post({ type: "rta", db: Float64Array.from(framer.rta) });
+    lastRta = now;
   }
   // Vumètre ~10 fois par seconde.
   levelSum += Math.pow(10, frameRmsDb(block) / 10);

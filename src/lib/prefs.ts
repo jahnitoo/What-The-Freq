@@ -12,6 +12,8 @@ export interface Prefs {
   /** Seuil d'écoute du micro (dBFS) : en dessous, le son est ignoré (silence, bruit de la pièce). */
   gateDb: number;
   keepAwake: boolean;
+  /** Courbe fine en direct (RTA) superposée au graphique. */
+  rta: boolean;
   deviceId: string;
   defaultsVersion: number;
 }
@@ -22,6 +24,7 @@ export const DEFAULTS: Prefs = {
   highCut: 8000,
   gateDb: -50,
   keepAwake: true,
+  rta: true,
   deviceId: "",
   defaultsVersion: 1,
 };
@@ -40,6 +43,7 @@ export function sanitize(raw: unknown): Prefs {
     highCut: pick(r.highCut, [0, 8000] as const, DEFAULTS.highCut),
     gateDb: Math.max(GATE_MIN, Math.min(GATE_MAX, gate)),
     keepAwake: typeof r.keepAwake === "boolean" ? r.keepAwake : DEFAULTS.keepAwake,
+    rta: typeof r.rta === "boolean" ? r.rta : DEFAULTS.rta,
     deviceId: typeof r.deviceId === "string" ? r.deviceId : "",
     defaultsVersion: DEFAULTS.defaultsVersion,
   };
