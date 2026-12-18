@@ -1,0 +1,640 @@
+:root {
+  /* Thème « plugin studio » de Holy Pitch! : bleu nuit, accent ambre (la référence), mesure en cyan (vous). */
+  --bg: #131820;
+  --surface: #19212c;
+  --surface-2: #1f2937;
+  --well: #0b0f15;
+  --ink: #dfe7f0;
+  --muted: #8494a8;
+  --line: #263140;
+  --accent: #ffb03b;
+  --accent-ink: #1a1205;
+  --accent-soft: rgba(255, 176, 59, 0.14);
+  --voice: #46d2ff;
+  --good: #3ddc84;
+  --warn: #ffd166;
+  --bad: #ff5d5d;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --radius: 10px;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+}
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.app {
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px));
+}
+.well {
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- En-tête ---------- */
+.hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 800 22px/1 var(--font-display);
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.hdr-version {
+  font: 500 10px/1.2 var(--font-mono);
+  color: var(--muted);
+  text-align: right;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Pills et boutons ---------- */
+.pill {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+.pill.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.pills {
+  display: flex;
+  gap: 8px;
+}
+.primary {
+  min-height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+/* ---------- Sélecteur de référence (flèches, comme le sélecteur d'exercice de Holy Pitch!) ---------- */
+.refsel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 56px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.arrow {
+  flex: 0 0 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 14px;
+}
+.refsel-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.refsel-main {
+  max-width: 100%;
+  font: 700 17px/1.25 var(--font-display);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.refsel-sub {
+  max-width: 100%;
+  font: 500 10.5px/1.3 var(--font-mono);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.refsel-import {
+  flex: 0 0 92px;
+  padding: 0;
+  font-size: 14px;
+}
+
+/* ---------- Graphique ---------- */
+.chart-well {
+  padding: 4px 6px 6px;
+}
+.legend {
+  display: flex;
+  gap: 14px;
+  height: 18px;
+  align-items: center;
+  font: 500 11px/1 var(--font-mono);
+  color: var(--muted);
+}
+.legend span::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+.lg-ref::before {
+  background: var(--accent);
+}
+.lg-you::before {
+  background: var(--voice);
+}
+.legend .lg-time {
+  margin-left: auto;
+  color: var(--voice);
+  font-variant-numeric: tabular-nums;
+}
+.legend .lg-time::before {
+  display: none;
+}
+.chart {
+  position: relative;
+}
+.chart canvas {
+  display: block;
+}
+
+/* ---------- Zones ---------- */
+.zones {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.zone {
+  height: 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.zone-name {
+  font: 500 11px/1.2 var(--font-body);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.zone-val {
+  font: 700 20px/1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.zone.good {
+  border-color: rgba(61, 220, 132, 0.5);
+}
+.zone.good .zone-val {
+  color: var(--good);
+}
+.zone.warn {
+  border-color: rgba(255, 209, 102, 0.5);
+}
+.zone.warn .zone-val {
+  color: var(--warn);
+}
+.zone.bad {
+  border-color: rgba(255, 93, 93, 0.6);
+}
+.zone.bad .zone-val {
+  color: var(--bad);
+}
+.zone.off .zone-val {
+  color: var(--muted);
+}
+
+/* ---------- Lecture : proximité et accordage ---------- */
+.ro {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 8px;
+  height: 64px;
+}
+.ro > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: var(--well);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.ro-label {
+  font: 500 11px/1.2 var(--font-body);
+  color: var(--muted);
+}
+.ro-big {
+  font: 700 28px/1.1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.ro-score.good .ro-big {
+  color: var(--good);
+}
+.ro-score.warn .ro-big {
+  color: var(--warn);
+}
+.ro-score.bad .ro-big {
+  color: var(--bad);
+}
+.ro-tune-line {
+  font: 500 13px/1.3 var(--font-body);
+  white-space: nowrap;
+}
+.ro-tune-line b {
+  font: 700 13px/1.3 var(--font-mono);
+  color: var(--voice);
+  font-variant-numeric: tabular-nums;
+}
+.ro-tune-verdict {
+  font: 700 14px/1.3 var(--font-mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ro-tune-verdict.good {
+  color: var(--good);
+}
+.ro-tune-verdict.warn {
+  color: var(--warn);
+}
+.advice {
+  margin: 0;
+  height: 42px;
+  font: 500 14px/1.45 var(--font-body);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* ---------- Coupures ---------- */
+.cuts {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 8px;
+}
+.cut-label {
+  display: block;
+  font: 500 11px/1.2 var(--font-body);
+  color: var(--muted);
+  margin: 0 0 3px 2px;
+}
+.seg {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.seg-btn {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.seg-btn.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+/* ---------- Actions ---------- */
+.actions {
+  display: grid;
+  grid-template-columns: 64px 1fr 64px;
+  gap: 10px;
+  align-items: center;
+  margin-top: 2px;
+}
+.round {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+}
+.round.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.round-ico {
+  font-size: 18px;
+  line-height: 1;
+}
+.round-txt {
+  font-size: 10px;
+  line-height: 1.2;
+}
+.mic-btn {
+  height: 64px;
+  border: 0;
+  border-radius: 32px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 18px;
+}
+.mic-btn.on {
+  background: var(--surface-2);
+  color: var(--voice);
+  border: 1px solid var(--voice);
+}
+.mic-label {
+  font-size: 16px;
+  line-height: 1.1;
+}
+.level {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+.level-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--voice);
+}
+.mic-btn:not(.on) .level-bar {
+  background: var(--accent-ink);
+}
+.level-gate {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--ink);
+  opacity: 0.7;
+}
+
+/* ---------- Aide ---------- */
+.help {
+  padding: 10px 12px;
+  border: 1px solid var(--bad);
+  border-radius: var(--radius);
+  background: rgba(255, 93, 93, 0.08);
+  font-size: 14px;
+}
+.help ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+.help-detail {
+  display: block;
+  margin-top: 6px;
+  font: 500 11px/1.3 var(--font-mono);
+  color: var(--muted);
+}
+
+/* ---------- Réglages ---------- */
+.settings {
+  margin-top: 16px;
+  padding: 4px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.settings h2 {
+  margin: 8px 0 0;
+  font: 700 16px/1.3 var(--font-display);
+}
+.set {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.set:last-child {
+  border-bottom: 0;
+}
+.set-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.set-val {
+  font: 500 13px/1.5 var(--font-mono);
+  color: var(--muted);
+  text-align: right;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-note {
+  font-size: 13px;
+  color: var(--muted);
+}
+.set-warn {
+  font-size: 13px;
+  color: var(--warn);
+}
+.set select {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 0 10px;
+}
+.set-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+}
+.set-check input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+.set-check .set-val {
+  margin-left: auto;
+}
+.howto ol {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.howto li + li {
+  margin-top: 4px;
+}
+
+/* ---------- SafeSlider (Holy Pitch!) ---------- */
+.safe-slider {
+  position: relative;
+  height: 32px;
+  margin: 0 11px;
+  touch-action: pan-y;
+}
+.safe-track {
+  position: absolute;
+  left: -11px;
+  right: -11px;
+  top: 13px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+.safe-fill {
+  position: absolute;
+  left: -11px;
+  top: 13px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.safe-thumb {
+  position: absolute;
+  top: 5px;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px rgba(255, 176, 59, 0.18);
+  cursor: grab;
+  touch-action: pan-y;
+}
+.safe-thumb:active {
+  cursor: grabbing;
+  box-shadow: 0 0 0 8px rgba(255, 176, 59, 0.25);
+}
+
+/* ---------- Écran d'import ---------- */
+.imp {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow-y: auto;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: max(8px, env(safe-area-inset-top, 0px)) 16px 24px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.imp-hdr {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+}
+.imp-title {
+  font: 700 18px/1.2 var(--font-display);
+}
+.imp-name {
+  font: 700 17px/1.3 var(--font-display);
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.imp-sub {
+  margin-top: -8px;
+  font: 500 12px/1.3 var(--font-mono);
+  color: var(--muted);
+}
+.imp-wave {
+  display: block;
+  padding: 0;
+}
+.imp-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.imp-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
+.imp-listen {
+  width: 170px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
