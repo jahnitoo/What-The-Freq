@@ -17,7 +17,7 @@ Mes applications partagent un document d'expérience commun : « XP pour créati
 - **Relire le document juste avant d'écrire** : une autre session a pu le modifier.
 - **Aucun secret dans le document** : ni mot de passe, ni clé d'API, ni jeton.
 - Si les outils Claude Docs ne sont pas disponibles dans la session : le dire à l'utilisateur et lui donner le texte à ajouter, section par section, prêt à coller.
-- Dernière capitalisation : 18/12/2026, jusqu'à la v0.2.0 incluse.
+- Dernière capitalisation : 18/12/2026, jusqu'à la v0.2.0 incluse (révision 21 du document).
 
 ## Stack
 - Vite 5 + React 18 + TypeScript strict, versions exactes. Canvas 2D pour les graphiques (pas de lib de charting).
